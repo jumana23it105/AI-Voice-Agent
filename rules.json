@@ -1,0 +1,8 @@
+{
+  "weights": {"requirement": 20, "budget_ok": 30, "interest_high": 25, "interest_medium": 10, "name": 10, "callback": 15},
+  "min_budget": 2000000,
+  "hard_floor": 500000,
+  "hot": 70,
+  "warm": 40,
+  "disqualify_on_not_interested": true
+}

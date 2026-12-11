@@ -1,0 +1,124 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meena – voice agent console</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#1b2733;--mute:#66737f;--line:#d7dde3;--gold:#c98f00;--ok:#2f7d5b;--bad:#b4452f;--warm:#c98f00;--cold:#5b6b7a}
+@media(prefers-color-scheme:dark){:root{--bg:#141a20;--card:#1d252d;--ink:#e6ebf0;--mute:#93a1ae;--line:#2d3944;--gold:#e8b230;--ok:#4fb98a;--bad:#e8765f;--cold:#8ea0b1}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI","Noto Sans Tamil","Noto Sans Devanagari",system-ui,sans-serif}
+header{padding:18px 28px;border-bottom:3px solid var(--gold);background:var(--card);display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}.sub{color:var(--mute);font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:18px;padding:18px 28px;max-width:1400px;margin:auto}
+@media(max-width:960px){main{grid-template-columns:1fr;padding:14px}}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:18px;min-width:0}
+.stats{display:flex;flex-wrap:wrap;gap:22px}.stat b{display:block;font-size:26px;line-height:1.1}.stat span{color:var(--mute);font-size:13px}
+.tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600}tr.row{cursor:pointer}tr.row:hover{background:var(--bg)}
+.tag{padding:1px 8px;border-radius:10px;font-size:12px;color:#fff}.hot{background:var(--ok)}.warm{background:var(--warm)}.cold{background:var(--cold)}.disqualified{background:var(--bad)}
+.fail{color:var(--bad)}.bars div{display:flex;gap:8px;align-items:center;margin:3px 0;font-size:13px}.bars i{display:block;height:8px;background:var(--bad);border-radius:4px}
+.chat{height:260px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--bg);margin:8px 0}
+.m{margin:5px 0;padding:6px 10px;border-radius:8px;max-width:92%;width:fit-content}.m.agent{background:var(--card);border:1px solid var(--line)}.m.user{background:var(--gold);color:#1b1b1b;margin-left:auto}
+.m small{display:block;opacity:.6;font-size:11px}
+input,select,button,textarea{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:5px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}button.p{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+.row2{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.row2 input[type=text]{flex:1;min-width:120px}
+pre{white-space:pre-wrap;font-size:12.5px;background:var(--bg);padding:8px;border-radius:5px;margin:6px 0}
+#timer{color:var(--mute);font-size:12px}
+</style></head><body>
+<header><h1>Meena · voice agent console</h1><span class="sub">Sri Meenakshi Homes · inbound &amp; outbound property calls · English, தமிழ், हिन्दी</span></header>
+<main>
+<div>
+ <section><h2>Call analytics</h2><div class="stats" id="stats"></div></section>
+ <section><h2>Failure reasons</h2><div class="bars" id="fails"><span class="sub">No failed calls yet.</span></div></section>
+ <section><h2>Calls</h2><div class="tbl"><table><thead><tr><th>#</th><th>Phone</th><th>Dir</th><th>Status</th><th>Duration</th><th>Lang</th><th>Outcome</th><th>Lead</th><th>Failure reason</th></tr></thead><tbody id="calls"></tbody></table></div></section>
+ <section id="detail" hidden><h2>Call detail</h2><div id="dbody"></div></section>
+</div>
+<div>
+ <section><h2>Live call</h2>
+  <div class="row2"><input type="text" id="phone" value="+919876543210" aria-label="Phone"><select id="dir"><option>inbound</option><option>outbound</option></select>
+  <select id="lang"><option value="en">English</option><option value="ta">தமிழ்</option><option value="hi">हिन्दी</option></select></div>
+  <div class="row2"><button class="p" id="start">Start call</button><button id="end" disabled>End call</button><button id="mic" disabled>🎤 Speak</button></div>
+  <div class="chat" id="chat" aria-live="polite"></div>
+  <div class="row2"><input type="text" id="msg" placeholder="Type what the customer says" disabled><button id="send" disabled>Send</button></div>
+  <div class="row2"><label><input type="checkbox" id="intr"> mark as interruption</label><button id="sil" disabled>Simulate silence</button><span id="timer"></span></div>
+  <p class="sub">Voice uses the browser's speech recognition and speech synthesis (Chrome/Edge). Speaking over the agent cuts it off (barge-in); 10 seconds of quiet triggers the silence retry flow.</p>
+ </section>
+ <section><h2>Qualification rules</h2><textarea id="rules" rows="9" style="width:100%;font-family:monospace;font-size:12px"></textarea><div class="row2"><button id="saverules">Save rules</button><span class="sub" id="rmsg"></span></div></section>
+</div></main>
+<script>
+const $=s=>document.querySelector(s),BCP={en:'en-IN',ta:'ta-IN',hi:'hi-IN'};
+const api=async(p,m='GET',b)=>{const r=await fetch('/api'+p,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||r.statusText);return d};
+const esc=t=>String(t??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const dur=d=>d==null?'–':d<60?Math.round(d)+'s':Math.floor(d/60)+'m '+Math.round(d%60)+'s';
+let cid=null,lang='en',timer=null,tick=null,interrupted=false,rec=null,listening=false,voiceMode=false,mr=null,chunks=[],stream=null;
+async function refresh(){
+ try{
+  const s=await api('/stats'),q=s.qualification;
+  $('#stats').innerHTML=[['Calls',s.total],['Active',s.active],['Avg duration',dur(s.avg_duration)],['Completed',s.outcomes.completed||0],['Hot leads',q.hot||0],['Warm',q.warm||0],['Cold',q.cold||0],['Disqualified',q.disqualified||0]].map(([k,v])=>`<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  const f=Object.entries(s.failures),mx=Math.max(1,...f.map(x=>x[1]));
+  $('#fails').innerHTML=f.length?f.map(([k,v])=>`<div><span style="width:150px">${esc(k)}</span><i style="width:${v/mx*200}px"></i>${v}</div>`).join(''):'<span class="sub">No failed calls yet.</span>';
+  const c=await api('/calls');
+  $('#calls').innerHTML=c.map(x=>`<tr class="row" data-id="${x.id}"><td>${x.id}</td><td>${esc(x.phone)}</td><td>${x.direction}</td><td>${x.status}</td><td>${dur(x.duration)}</td><td>${x.language}</td><td>${x.outcome||'–'}</td><td>${x.qualification?`<span class="tag ${x.qualification}">${x.qualification} ${x.score}</span>`:'–'}</td><td class="fail">${x.failure_reason||''}</td></tr>`).join('')||'<tr><td colspan="9" class="sub">No calls yet. Start one from the Live call panel.</td></tr>';
+ }catch(e){console.error(e)}
+}
+$('#calls').onclick=async e=>{const r=e.target.closest('tr.row');if(!r)return;const c=await api('/calls/'+r.dataset.id);$('#detail').hidden=false;
+ $('#dbody').innerHTML=`<p>${esc(c.summary||'Call in progress')}</p><pre>${esc(JSON.stringify(c.slots,null,1))}</pre>${c.reasons?'<p class="sub">Why: '+esc(c.reasons.join('; '))+'</p>':''}${c.corrections&&c.corrections.length?'<p class="sub">Corrections: '+esc(JSON.stringify(c.corrections))+'</p>':''}`+
+ c.turns.map(t=>`<div class="m ${t.role}"><small>${t.role} · ${t.lang}${t.event!='speech'?' · '+t.event:''}</small>${esc(t.text||'(silence)')}</div>`).join('')+(c.audio_path?`<p class="sub">Audio recording: <audio controls preload="none" src="/api/calls/${c.id}/audio" style="width:100%;margin-top:6px"></audio></p>`:'')};
+function add(role,text,tag){const d=document.createElement('div');d.className='m '+role;d.innerHTML=`<small>${role}${tag?' · '+tag:''}</small>`+esc(text);$('#chat').append(d);$('#chat').scrollTop=1e9}
+function clearTimers(){clearTimeout(timer);clearInterval(tick);$('#timer').textContent=''}
+function speak(text,then){clearTimers();if(!('speechSynthesis' in window)){then?then():(arm(),voiceMode&&startRec());return}
+ speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang=BCP[lang];
+ u.onend=()=>{if(then){then()}else{arm();if(voiceMode)startRec()}};speechSynthesis.speak(u)}
+function arm(){clearTimers();if(!cid)return;let left=10;$('#timer').textContent=`Silence timeout in ${left}s`;
+ tick=setInterval(()=>{left--;if(left>0)$('#timer').textContent=`Silence timeout in ${left}s`;else clearInterval(tick)},1000);
+ timer=setTimeout(()=>turn('', 'silence'),10000)}
+async function turn(text,event='speech',conf=1){if(!cid)return;clearTimers();const intr=interrupted||$('#intr').checked;interrupted=false;$('#intr').checked=false;
+ if(event==='silence')add('user','(silence)','silence');else add('user',text,intr?'interrupted agent':'');
+ try{
+  const r=await api(`/calls/${cid}/turn`,'POST',{text,event,confidence:conf,interrupted:intr});lang=r.lang;add('agent',r.reply);
+  if(r.end){voiceMode=false;speak(r.reply,()=>hangup('agent'))}else speak(r.reply);
+ }catch(e){add('agent','Error: '+e.message)}
+}
+async function stopMedia(id){
+ if(mr&&mr.state!=='inactive'){
+  await new Promise(res=>{mr.onstop=res;mr.stop()});
+  if(chunks.length&&id){const fd=new FormData();fd.append('file',new Blob(chunks,{type:'audio/webm'}),`call_${id}.webm`);await fetch(`/api/calls/${id}/audio`,{method:'POST',body:fd}).catch(()=>{})}
+ }
+ mr=null;chunks=[];if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+}
+async function hangup(by='agent'){if(!cid)return;clearTimers();const id=cid;cid=null;voiceMode=false;listening=false;
+ if(rec)try{rec.stop()}catch(e){}
+ await stopMedia(id);
+ try{const f=await api(`/calls/${id}/end`,'POST',{ended_by:by});add('agent',`— call ended: ${f.outcome}, lead ${f.qualification} (${f.score}) —`)}
+ catch(e){add('agent','Call end error: '+e.message)}
+ $('#mic').textContent='🎤 Speak';ui(false);refresh()}
+function ui(on){['end','mic','msg','send','sil'].forEach(i=>$('#'+i).disabled=!on);$('#start').disabled=on}
+$('#start').onclick=async()=>{$('#chat').innerHTML='';lang=$('#lang').value;
+ try{
+  const r=await api('/calls','POST',{phone:$('#phone').value,direction:$('#dir').value,language:lang});
+  cid=r.call_id;lang=r.lang;ui(true);add('agent',r.greeting,r.returning?'returning customer':'');speak(r.greeting);refresh();
+ }catch(e){alert('Could not start call: '+e.message)}
+};
+$('#send').onclick=()=>{const t=$('#msg').value.trim();if(t){$('#msg').value='';turn(t)}};$('#msg').onkeydown=e=>{if(e.key==='Enter')$('#send').click()};
+$('#sil').onclick=()=>turn('','silence');$('#end').onclick=()=>hangup('user_hangup');
+async function ensureRecorder(){
+ if(mr||!navigator.mediaDevices?.getUserMedia)return;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];mr=new MediaRecorder(stream);
+  mr.ondataavailable=e=>{if(e.data.size>0)chunks.push(e.data)};mr.start()}catch(e){}
+}
+function startRec(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR||listening||!cid)return;
+ rec=new SR();rec.lang=BCP[lang];rec.interimResults=false;
+ rec.onspeechstart=()=>{if(speechSynthesis.speaking){speechSynthesis.cancel();interrupted=true}clearTimers()};
+ rec.onresult=e=>{const r=e.results[0][0];turn(r.transcript,'speech',r.confidence)};
+ rec.onend=()=>{listening=false;$('#mic').textContent=voiceMode?'● Voice active':'🎤 Speak'};
+ rec.onerror=e=>{listening=false;if(e.error!=='no-speech'&&e.error!=='aborted')$('#timer').textContent='Mic error: '+e.error};
+ try{rec.start();listening=true;$('#mic').textContent='● Listening…'}catch(e){}
+}
+$('#mic').onclick=async()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return alert('Speech recognition needs Chrome or Edge. Use the text box instead.');
+ if(voiceMode){voiceMode=false;if(listening&&rec)try{rec.stop()}catch(e){};$('#mic').textContent='🎤 Speak';return}
+ voiceMode=true;await ensureRecorder();
+ if(speechSynthesis.speaking){speechSynthesis.cancel();interrupted=true}
+ startRec()};
+$('#saverules').onclick=async()=>{try{await api('/rules','PUT',JSON.parse($('#rules').value));$('#rmsg').textContent='Saved. Applies to the next call wrap-up.'}catch(e){$('#rmsg').textContent='Error: '+e.message}};
+api('/rules').then(r=>$('#rules').value=JSON.stringify(r,null,1));refresh();setInterval(refresh,8000);
+</script></body></html>
